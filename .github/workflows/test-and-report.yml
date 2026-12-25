@@ -81,6 +81,7 @@ jobs:
         run: make audit
       
       - name: Test
+        if: ${{ !cancelled() }}
         run: make test
 
       - name: Upload test results
