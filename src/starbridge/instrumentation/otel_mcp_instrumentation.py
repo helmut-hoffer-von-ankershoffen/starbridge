@@ -79,6 +79,20 @@ class MCPInstrumentor(BaseInstrumentor):  # pragma: no cover
         raise NotImplementedError(msg)
 
 
+def _root(msg: object) -> Any:  # noqa: ANN401
+    """Get the JSON-RPC payload of what travels on an MCP stream.
+
+    Since mcp 1.8 the streams carry a SessionMessage around the JSONRPCMessage, and may carry an exception.
+
+    Args:
+        msg (object): Item read from or written to a stream
+
+    Returns:
+        Any: The request, response, error or notification, None if there is none
+    """
+    return getattr(getattr(msg, "message", msg), "root", None)
+
+
 def _handle_transaction(tracer: Tracer, msg: JSONRPCMessage, span_kind: str, active_spans: dict[str, Span]) -> None:
     """Handle span lifecycle for a JSON-RPC request/response transaction.
 
@@ -88,7 +102,7 @@ def _handle_transaction(tracer: Tracer, msg: JSONRPCMessage, span_kind: str, act
         span_kind (str): Span kind
         active_spans (dict[str, Span]): Dictionary of active spans by message ID
     """
-    root = msg.root
+    root = _root(msg)
     msg_id: str = getattr(root, "id", None) or ""
 
     if isinstance(root, JSONRPCRequest):
@@ -133,7 +147,7 @@ def _set_request_attributes(span: Span, msg: JSONRPCMessage) -> None:
         span (Span): Span to set attributes on
         msg (JSONRPCMessage): Message to set attributes from
     """
-    root = msg.root
+    root = _root(msg)
     if isinstance(root, JSONRPCRequest):
         span.set_attribute("jsonrpc.request.id", root.id)
         span.set_attribute("jsonrpc.request.method", root.method)
@@ -148,7 +162,7 @@ def _set_response_attributes(span: Span, msg: JSONRPCMessage) -> None:
         span (Span): Span to set attributes on
         msg: Message to set attributes from
     """
-    root = msg.root
+    root = _root(msg)
     if isinstance(root, JSONRPCResponse):
         span.set_attribute("jsonrpc.response.result", str(root.result))
         span.set_status(StatusCode.OK)
@@ -207,7 +221,7 @@ class TracedSendStream:
             msg (JSONRPCMessage): Message to send
 
         """
-        root = getattr(msg, "root", None)
+        root = _root(msg)
         if isinstance(root, JSONRPCNotification):
             _handle_notification(
                 self._tracer,
@@ -288,7 +302,7 @@ class TracedReceiveStream:
 
         """
         msg: JSONRPCMessage = await self._stream.receive()
-        root = getattr(msg, "root", None)
+        root = _root(msg)
 
         if isinstance(root, JSONRPCNotification):
             _handle_notification(
@@ -372,7 +386,7 @@ class TracedAsyncIterator:
 
         """
         msg = await self._iterator.__anext__()
-        root = getattr(msg, "root", None)
+        root = _root(msg)
 
         if isinstance(root, JSONRPCNotification):
             _handle_notification(self._tracer, root, "CLIENT")
